@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ED Capacity + Staffing Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:Arial,sans-serif;background:#f0f4f8;color:#1a1a2e;padding:20px;font-size:14px;}
+h1{font-size:18px;font-weight:700;color:#1E3A5F;margin-bottom:2px;}
+.subtitle{font-size:12px;color:#888;margin-bottom:16px;}
+
+/* tabs */
+.tabs{display:flex;gap:0;border-bottom:2px solid #D0DCF0;margin-bottom:18px;}
+.tab{padding:8px 18px;font-size:13px;font-weight:600;color:#888;cursor:pointer;border:none;background:none;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .15s;}
+.tab.active{color:#1E3A5F;border-bottom-color:#1565C0;}
+.tab:hover:not(.active){color:#1565C0;}
+.panel{display:none;}.panel.active{display:block;}
+
+/* stat cards */
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px;}
+.stat-card{background:#fff;border-radius:10px;padding:12px 14px;border:1px solid #E0E4ED;}
+.stat-label{font-size:10px;color:#888;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:5px;}
+.stat-value{font-size:22px;font-weight:700;color:#1E3A5F;}
+.stat-value.danger{color:#C62828;}
+.stat-value.warn{color:#E65100;}
+.stat-value.ok{color:#1B7A3E;}
+
+/* chart card */
+.card{background:#fff;border-radius:10px;padding:18px;border:1px solid #E0E4ED;margin-bottom:14px;}
+.card-title{font-size:13px;font-weight:700;color:#1E3A5F;margin-bottom:3px;}
+.card-sub{font-size:11px;color:#999;margin-bottom:14px;}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;}
+.legend-item{display:flex;align-items:center;gap:5px;font-size:11px;color:#555;}
+.lswatch{width:10px;height:10px;border-radius:2px;display:inline-block;}
+.ldash{width:22px;height:0;display:inline-block;}
+
+/* settings grid */
+.settings-section{margin-bottom:20px;}
+.settings-section h3{font-size:13px;font-weight:700;color:#1E3A5F;margin-bottom:10px;padding-bottom:5px;border-bottom:1px solid #E0E4ED;}
+.settings-row{display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap;}
+.settings-row label{font-size:12px;color:#555;min-width:180px;}
+.settings-row input[type=number]{width:60px;padding:4px 6px;border:1px solid #ccc;border-radius:6px;font-size:13px;text-align:center;}
+.settings-row input[type=number]:focus{outline:none;border-color:#1565C0;}
+.settings-row .unit{font-size:11px;color:#999;}
+
+/* shift blocks */
+.shift-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;}
+.shift-card{background:#F8FAFC;border:1px solid #E0E4ED;border-radius:8px;padding:12px;}
+.shift-card h4{font-size:12px;font-weight:700;color:#1E3A5F;margin-bottom:8px;}
+.shift-row{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+.shift-row label{font-size:11px;color:#666;flex:1;}
+.shift-row input{width:52px;padding:3px 5px;border:1px solid #ccc;border-radius:5px;font-size:12px;text-align:center;}
+
+/* risk table */
+.risk-table{width:100%;border-collapse:collapse;font-size:12px;}
+.risk-table th{background:#1E3A5F;color:#fff;padding:7px 10px;text-align:left;font-weight:600;}
+.risk-table td{padding:6px 10px;border-bottom:1px solid #F0F4F8;}
+.risk-table tr:nth-child(even) td{background:#F8FAFC;}
+.risk-badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700;}
+.risk-ok{background:#DCFCE7;color:#166534;}
+.risk-warn{background:#FEF3C7;color:#92400E;}
+.risk-danger{background:#FEE2E2;color:#991B1B;}
+.risk-critical{background:#7F1D1D;color:#fff;}
+
+.tip{font-size:11px;color:#888;margin-top:4px;font-style:italic;}
+</style>
+</head>
+<body>
+
+<h1>Emergency Department — Capacity &amp; Staffing Dashboard</h1>
+<p class="subtitle" id="date-label"></p>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('overview')">Overview</button>
+  <button class="tab" onclick="switchTab('staffing')">Staffing setup</button>
+  <button class="tab" onclick="switchTab('census')">Census data</button>
+  <button class="tab" onclick="switchTab('risk')">Risk table</button>
+</div>
+
+<!-- OVERVIEW -->
+<div class="panel active" id="panel-overview">
+  <div class="stat-grid">
+    <div class="stat-card"><div class="stat-label">Peak census</div><div class="stat-value" id="s-peak">—</div></div>
+    <div class="stat-card"><div class="stat-label">Hrs over bed capacity</div><div class="stat-value danger" id="s-bedover">—</div></div>
+    <div class="stat-card"><div class="stat-label">Worst nurse ratio</div><div class="stat-value" id="s-nurseworst">—</div></div>
+    <div class="stat-card"><div class="stat-label">Worst provider panel</div><div class="stat-value" id="s-provworst">—</div></div>
+    <div class="stat-card"><div class="stat-label">Critical risk hours</div><div class="stat-value danger" id="s-critical">—</div></div>
+    <div class="stat-card"><div class="stat-label">Avg staffing-adj load</div><div class="stat-value" id="s-adjload">—</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Census vs staffing-adjusted capacity</div>
+    <div class="card-sub">Staffing-adjusted ceiling moves with shift changes — shows true operational headroom</div>
+    <div style="position:relative;width:100%;height:260px;">
+      <canvas id="mainChart" role="img" aria-label="ED census vs staffing-adjusted capacity over 24 hours"></canvas>
+    </div>
+    <div class="legend">
+      <div class="legend-item"><div class="lswatch" style="background:#1565C0"></div>Patient census</div>
+      <div class="legend-item"><div class="ldash" style="border-top:2px dashed #C62828"></div>Bed capacity</div>
+      <div class="legend-item"><div class="ldash" style="border-top:2px dashed #E65100"></div>Nurse-limited ceiling</div>
+      <div class="legend-item"><div class="ldash" style="border-top:2px dashed #1B7A3E"></div>Provider-limited ceiling</div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+    <div class="card">
+      <div class="card-title">Nurse:patient ratio by hour</div>
+      <div class="card-sub">Target ≤ <span id="nurse-target-lbl">4</span>:1 — red bars exceed threshold</div>
+      <div style="position:relative;width:100%;height:180px;">
+        <canvas id="nurseChart" role="img" aria-label="Nurse to patient ratio by hour"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Provider panel size by hour</div>
+      <div class="card-sub">Target ≤ <span id="prov-target-lbl">8</span> pts — red bars exceed threshold</div>
+      <div style="position:relative;width:100%;height:180px;">
+        <canvas id="provChart" role="img" aria-label="Provider panel size by hour"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- STAFFING SETUP -->
+<div class="panel" id="panel-staffing">
+  <div class="settings-section">
+    <h3>Capacity &amp; ratio targets</h3>
+    <div class="settings-row">
+      <label>Licensed bed capacity</label>
+      <input type="number" id="cfg-beds" value="48" min="10" max="300">
+      <span class="unit">beds</span>
+    </div>
+    <div class="settings-row">
+      <label>Max nurse:patient ratio target</label>
+      <input type="number" id="cfg-nurse-ratio" value="4" min="1" max="10" step="0.5">
+      <span class="unit">patients per nurse</span>
+    </div>
+    <div class="settings-row">
+      <label>Max provider panel target</label>
+      <input type="number" id="cfg-prov-ratio" value="8" min="1" max="20">
+      <span class="unit">patients per provider</span>
+    </div>
+    <p class="tip">Nurse ceiling = nurses × ratio target. Provider ceiling = providers × panel target. Staffing-adjusted capacity = min(beds, nurse ceiling, provider ceiling).</p>
+  </div>
+
+  <div class="settings-section">
+    <h3>Shift staffing</h3>
+    <p class="tip" style="margin-bottom:10px;">Enter headcount for each shift. Providers = attendings + midlevels (combined panel).</p>
+    <div class="shift-grid" id="shift-grid"></div>
+  </div>
+</div>
+
+<!-- CENSUS DATA -->
+<div class="panel" id="panel-census">
+  <div class="card">
+    <div class="card-title">Hourly census</div>
+    <div class="card-sub">Edit any hour — charts and risk table update automatically</div>
+    <div id="census-editor" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:6px;"></div>
+  </div>
+</div>
+
+<!-- RISK TABLE -->
+<div class="panel" id="panel-risk">
+  <div class="card">
+    <div class="card-title">Hourly risk assessment</div>
+    <div class="card-sub">Risk = census vs. staffing-adjusted capacity. Critical = census exceeds BOTH bed and staffing limits.</div>
+    <div style="overflow-x:auto;">
+      <table class="risk-table" id="risk-table">
+        <thead><tr>
+          <th>Hour</th><th>Census</th><th>Nurses</th><th>Providers</th>
+          <th>Nurse ratio</th><th>Provider panel</th><th>Adj. ceiling</th><th>Risk</th>
+        </tr></thead>
+        <tbody id="risk-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ──
+const HOURS = ['12a','1a','2a','3a','4a','5a','6a','7a','8a','9a','10a','11a',
+               '12p','1p','2p','3p','4p','5p','6p','7p','8p','9p','10p','11p'];
+let census = [14,12,11,10,10,11,14,18,24,29,33,38,42,46,48,47,44,43,40,38,35,30,25,19];
+
+// Shifts: name, start hour (0-23), end hour exclusive, nurses, providers
+let shifts = [
+  { name:"Night",     start:23, end:7,  nurses:4, providers:2 },
+  { name:"Day",       start:7,  end:15, nurses:9, providers:4 },
+  { name:"Evening",   start:15, end:23, nurses:8, providers:3 },
+];
+
+let cfg = { beds:48, nurseRatio:4, provRatio:8 };
+
+document.getElementById('date-label').textContent = new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+
+// ── Staffing lookup per hour ──
+function staffForHour(h) {
+  let nurses=0, providers=0;
+  shifts.forEach(s => {
+    const inShift = s.start < s.end
+      ? (h >= s.start && h < s.end)
+      : (h >= s.start || h < s.end);
+    if (inShift) { nurses += s.nurses; providers += s.providers; }
+  });
+  return { nurses, providers };
+}
+
+function adjCeiling(h) {
+  const { nurses, providers } = staffForHour(h);
+  const nurseCeil = nurses * cfg.nurseRatio;
+  const provCeil  = providers * cfg.provRatio;
+  return { nurseCeil, provCeil, adj: Math.min(cfg.beds, nurseCeil, provCeil) };
+}
+
+// ── Derived data arrays ──
+function derived() {
+  return HOURS.map((hr, h) => {
+    const { nurses, providers } = staffForHour(h);
+    const { nurseCeil, provCeil, adj } = adjCeiling(h);
+    const c = census[h];
+    const nurseRatio = nurses > 0 ? +(c / nurses).toFixed(1) : 99;
+    const provPanel  = providers > 0 ? +(c / providers).toFixed(1) : 99;
+    const overBed    = c >= cfg.beds;
+    const overNurse  = nurseRatio > cfg.nurseRatio;
+    const overProv   = provPanel > cfg.provRatio;
+    const risk = (overBed && (overNurse || overProv)) ? 'critical'
+               : overBed ? 'danger'
+               : (overNurse || overProv) ? 'warn'
+               : 'ok';
+    return { hr, h, c, nurses, providers, nurseRatio, provPanel, nurseCeil, provCeil, adj, risk };
+  });
+}
+
+// ── Charts ──
+let mainChart, nurseChart, provChart;
+
+function buildCharts() {
+  const d = derived();
+  const labels = HOURS;
+
+  // Main chart
+  if (mainChart) mainChart.destroy();
+  mainChart = new Chart(document.getElementById('mainChart').getContext('2d'), {
+    type:'line',
+    data:{
+      labels,
+      datasets:[
+        { label:'Census', data:d.map(r=>r.c), borderColor:'#1565C0', backgroundColor:'rgba(21,101,192,0.07)',
+          borderWidth:2.5, pointRadius:3, pointBackgroundColor: d.map(r=>r.risk==='critical'?'#7F1D1D':r.risk==='danger'?'#C62828':r.risk==='warn'?'#E65100':'#1565C0'),
+          fill:true, tension:0.4,
+          segment:{ borderColor: ctx2 => {
+            const r = d[ctx2.p1DataIndex]?.risk;
+            return r==='critical'?'#7F1D1D':r==='danger'?'#C62828':r==='warn'?'#E65100':'#1565C0';
+          }}
+        },
+        { label:'Bed capacity', data:Array(24).fill(cfg.beds), borderColor:'#C62828', borderWidth:1.5, borderDash:[6,4], pointRadius:0, fill:false },
+        { label:'Nurse ceiling', data:d.map(r=>r.nurseCeil), borderColor:'#E65100', borderWidth:1.5, borderDash:[4,3], pointRadius:0, fill:false, tension:0 },
+        { label:'Provider ceiling', data:d.map(r=>r.provCeil), borderColor:'#1B7A3E', borderWidth:1.5, borderDash:[4,3], pointRadius:0, fill:false, tension:0 },
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false}, tooltip:{callbacks:{label:c=>{
+        if(c.datasetIndex===0) return ` Census: ${c.parsed.y} (${Math.round(c.parsed.y/cfg.beds*100)}% beds)`;
+        return ` ${c.dataset.label}: ${c.parsed.y}`;
+      }}}},
+      scales:{
+        x:{grid:{color:'rgba(0,0,0,0.04)'},ticks:{font:{size:10}}},
+        y:{min:0,max:Math.ceil(Math.max(...d.map(r=>r.c),cfg.beds)*1.15),
+           grid:{color:'rgba(0,0,0,0.04)'},ticks:{font:{size:10}},
+           title:{display:true,text:'Patients',font:{size:10},color:'#888'}}
+      }
+    }
+  });
+
+  // Nurse ratio chart
+  if (nurseChart) nurseChart.destroy();
+  nurseChart = new Chart(document.getElementById('nurseChart').getContext('2d'), {
+    type:'bar',
+    data:{
+      labels,
+      datasets:[{ label:'Ratio', data:d.map(r=>Math.min(r.nurseRatio,20)),
+        backgroundColor:d.map(r=>r.nurseRatio>cfg.nurseRatio?'rgba(198,40,40,0.7)':'rgba(21,101,192,0.55)'),
+        borderRadius:3, borderSkipped:false }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false},
+        annotation:{}},
+      scales:{
+        x:{grid:{display:false},ticks:{font:{size:9}}},
+        y:{min:0,max:Math.max(cfg.nurseRatio*1.5,Math.max(...d.map(r=>r.nurseRatio))*1.1),
+           ticks:{font:{size:9}},
+           title:{display:true,text:'Pts/nurse',font:{size:9},color:'#888'},
+           grid:{color:'rgba(0,0,0,0.04)'}}
+      }
+    }
+  });
+
+  // Provider panel chart
+  if (provChart) provChart.destroy();
+  provChart = new Chart(document.getElementById('provChart').getContext('2d'), {
+    type:'bar',
+    data:{
+      labels,
+      datasets:[{ label:'Panel', data:d.map(r=>Math.min(r.provPanel,30)),
+        backgroundColor:d.map(r=>r.provPanel>cfg.provRatio?'rgba(198,40,40,0.7)':'rgba(27,122,62,0.55)'),
+        borderRadius:3, borderSkipped:false }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{
+        x:{grid:{display:false},ticks:{font:{size:9}}},
+        y:{min:0,max:Math.max(cfg.provRatio*1.5,Math.max(...d.map(r=>r.provPanel))*1.1),
+           ticks:{font:{size:9}},
+           title:{display:true,text:'Pts/provider',font:{size:9},color:'#888'},
+           grid:{color:'rgba(0,0,0,0.04)'}}
+      }
+    }
+  });
+}
+
+// ── Stats ──
+function updateStats() {
+  const d = derived();
+  const peak = Math.max(...d.map(r=>r.c));
+  const bedOver = d.filter(r=>r.c>=cfg.beds).length;
+  const critical = d.filter(r=>r.risk==='critical').length;
+  const worstNurse = Math.max(...d.map(r=>r.nurseRatio));
+  const worstProv  = Math.max(...d.map(r=>r.provPanel));
+  const avgLoad = Math.round(d.reduce((a,r)=>a+(r.c/r.adj*100),0)/d.length);
+  document.getElementById('s-peak').textContent = peak;
+  document.getElementById('s-bedover').textContent = bedOver+'h';
+  document.getElementById('s-nurseworst').textContent = worstNurse.toFixed(1)+':1';
+  document.getElementById('s-nurseworst').className = 'stat-value'+(worstNurse>cfg.nurseRatio?' danger':'');
+  document.getElementById('s-provworst').textContent = worstProv.toFixed(1);
+  document.getElementById('s-provworst').className = 'stat-value'+(worstProv>cfg.provRatio?' danger':'');
+  document.getElementById('s-critical').textContent = critical+'h';
+  document.getElementById('s-adjload').textContent = avgLoad+'%';
+  document.getElementById('s-adjload').className = 'stat-value'+(avgLoad>=90?' danger':avgLoad>=75?' warn':'ok');
+  document.getElementById('nurse-target-lbl').textContent = cfg.nurseRatio;
+  document.getElementById('prov-target-lbl').textContent = cfg.provRatio;
+}
+
+// ── Risk table ──
+function buildRiskTable() {
+  const d = derived();
+  const tbody = document.getElementById('risk-tbody');
+  tbody.innerHTML = '';
+  d.forEach(r => {
+    const badge = r.risk==='critical'?'<span class="risk-badge risk-critical">Critical</span>'
+                : r.risk==='danger' ?'<span class="risk-badge risk-danger">Over capacity</span>'
+                : r.risk==='warn'   ?'<span class="risk-badge risk-warn">Staffing alert</span>'
+                :                   '<span class="risk-badge risk-ok">Normal</span>';
+    const nurseColor = r.nurseRatio>cfg.nurseRatio?'color:#C62828;font-weight:700':'';
+    const provColor  = r.provPanel >cfg.provRatio ?'color:#C62828;font-weight:700':'';
+    tbody.innerHTML += `<tr>
+      <td><b>${r.hr}</b></td>
+      <td>${r.c}</td>
+      <td>${r.nurses}</td>
+      <td>${r.providers}</td>
+      <td style="${nurseColor}">${r.nurseRatio}:1</td>
+      <td style="${provColor}">${r.provPanel}</td>
+      <td>${r.adj}</td>
+      <td>${badge}</td>
+    </tr>`;
+  });
+}
+
+// ── Census editor ──
+function buildCensusEditor() {
+  const el = document.getElementById('census-editor');
+  el.innerHTML = '';
+  HOURS.forEach((h,i) => {
+    const div = document.createElement('div');
+    div.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:3px;';
+    div.innerHTML = `<label style="font-size:10px;color:#aaa">${h}</label>
+      <input type="number" min="0" max="300" value="${census[i]}" style="width:100%;text-align:center;font-size:12px;padding:3px 2px;border:1px solid #ddd;border-radius:5px;">`;
+    div.querySelector('input').addEventListener('input', e => {
+      census[i] = Math.max(0, parseInt(e.target.value)||0);
+      refresh();
+    });
+    el.appendChild(div);
+  });
+}
+
+// ── Shift editor ──
+function buildShiftGrid() {
+  const el = document.getElementById('shift-grid');
+  el.innerHTML = '';
+  shifts.forEach((s,i) => {
+    const endHr = s.end === 0 ? 24 : s.end;
+    const timeLabel = `${HOURS[s.start % 24]} – ${s.end === 0 ? '12a(next)' : HOURS[s.end % 24]}`;
+    const card = document.createElement('div');
+    card.className = 'shift-card';
+    card.innerHTML = `<h4>${s.name} shift <span style="font-weight:400;color:#888">(${timeLabel})</span></h4>
+      <div class="shift-row"><label>Nurses on floor</label>
+        <input type="number" min="0" max="50" value="${s.nurses}" data-shift="${i}" data-field="nurses"></div>
+      <div class="shift-row"><label>Providers (MD + APP)</label>
+        <input type="number" min="0" max="30" value="${s.providers}" data-shift="${i}" data-field="providers"></div>`;
+    el.appendChild(card);
+  });
+  el.querySelectorAll('input').forEach(inp => {
+    inp.addEventListener('input', e => {
+      const si = +e.target.dataset.shift;
+      const field = e.target.dataset.field;
+      shifts[si][field] = Math.max(0, parseInt(e.target.value)||0);
+      refresh();
+    });
+  });
+}
+
+// ── Config inputs ──
+function bindConfig() {
+  document.getElementById('cfg-beds').addEventListener('input', e => {
+    cfg.beds = Math.max(10, parseInt(e.target.value)||48); refresh();
+  });
+  document.getElementById('cfg-nurse-ratio').addEventListener('input', e => {
+    cfg.nurseRatio = Math.max(1, parseFloat(e.target.value)||4); refresh();
+  });
+  document.getElementById('cfg-prov-ratio').addEventListener('input', e => {
+    cfg.provRatio = Math.max(1, parseInt(e.target.value)||8); refresh();
+  });
+}
+
+// ── Full refresh ──
+function refresh() {
+  buildCharts();
+  updateStats();
+  buildRiskTable();
+}
+
+// ── Tab switching ──
+function switchTab(name) {
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('panel-'+name).classList.add('active');
+  event.target.classList.add('active');
+  if(name==='overview') { setTimeout(()=>{ if(mainChart) mainChart.resize(); if(nurseChart) nurseChart.resize(); if(provChart) provChart.resize(); },50); }
+}
+
+// ── Init ──
+bindConfig();
+buildShiftGrid();
+buildCensusEditor();
+refresh();
+</script>
+</body>
+</html>
